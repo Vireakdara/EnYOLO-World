@@ -23,11 +23,8 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
-MANIFEST
 
 # PyInstaller
-#  Usually these files are written by a python script from a template
-#  before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
 
@@ -51,36 +48,11 @@ coverage.xml
 *.mo
 *.pot
 
-# Django stuff:
-*.log
-local_settings.py
-db.sqlite3
-
-# Flask stuff:
-instance/
-.webassets-cache
-
-# Scrapy stuff:
-.scrapy
-
-# Sphinx documentation
-docs/en/_build/
-docs/zh_cn/_build/
-
-# PyBuilder
-target/
-
 # Jupyter Notebook
 .ipynb_checkpoints
 
 # pyenv
 .python-version
-
-# celery beat schedule file
-celerybeat-schedule
-
-# SageMath parsed files
-*.sage.py
 
 # Environments
 .env
@@ -91,37 +63,82 @@ ENV/
 env.bak/
 venv.bak/
 
-# Spyder project settings
-.spyderproject
-.spyproject
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
 
-# Rope project settings
-.ropeproject
-
-# mkdocs documentation
-/site
-
-# mypy
-.mypy_cache/
-# data/
-# data
-.vscode
-.idea
+# OS
 .DS_Store
+Thumbs.db
 
-# custom
-*.pkl
-*.pkl.json
-*.log.json
-docs/modelzoo_statistics.md
-mmdet/.mim
-work_dirs
+# ============ ML/YOLO Specific ============
 
-# Pytorch
+# Pre-trained models (too large for git)
+pretrained/
+weights/
+*.pt
 *.pth
-*.py~
-*.sh~
+*.onnx
+*.engine
+*.trt
+*.weights
+*.bin
 
-# venus
-venus_run.sh
+# Hugging Face / Transformer models (very large)
+align-base/
+all-MiniLM-L6-v2/
+all-MiniLM-L12-v2/
+AltCLIP/
+beit-base-patch16-224/
+bert-base-uncased/
+blip2-flan-t5-xl/
+blip-image-captioning-large/
+roberta-base/
+xlm-align-base/
+Qwen*/
 
+# Data folders (too large)
+data/
+datasets/
+
+# Experiment outputs
+work_dirs/
+experiments/
+log/
+logs/
+result/
+results/
+outputs/
+runs/
+
+# Demo images (optional - can keep small samples)
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.bmp
+!assets/*.png
+!assets/*.jpg
+!docs/*.png
+!docs/*.jpg
+
+# Large files
+*.zip
+*.tar
+*.tar.gz
+*.rar
+*.7z
+
+# Wandb
+wandb/
+
+# MLflow
+mlruns/
+
+# Checkpoints
+checkpoints/
+*.ckptclip-vit-base-patch32/
+src/pytorch-sphinx-theme/

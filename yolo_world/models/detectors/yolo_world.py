@@ -17,10 +17,12 @@ class YOLOWorldDetector(YOLODetector):
                  mm_neck: bool = False,
                  num_train_classes=80,
                  num_test_classes=80,
+                #  freeze_prompt=False,
                  **kwargs) -> None:
         self.mm_neck = mm_neck
         self.num_train_classes = num_train_classes
         self.num_test_classes = num_test_classes
+        # self.freeze_prompt = freeze_prompt
         super().__init__(*args, **kwargs)
 
     def loss(self, batch_inputs: Tensor,
@@ -29,7 +31,9 @@ class YOLOWorldDetector(YOLODetector):
         self.bbox_head.num_classes = self.num_train_classes
         img_feats, txt_feats = self.extract_feat(batch_inputs,
                                                  batch_data_samples)
+
         losses = self.bbox_head.loss(img_feats, txt_feats, batch_data_samples)
+        # return 0
         return losses
 
     def predict(self,

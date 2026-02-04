@@ -1,5 +1,5 @@
 _base_ = (
-    '../../third_party/mmyolo/configs/yolov8/'
+    '/home/wrf/Dara/YOLO-World/third_party/mmyolo/configs/yolov8/'
     'yolov8_m_mask-refine_syncbn_fast_8xb16-500e_coco.py')
 custom_imports = dict(
     imports=['yolo_world'],
@@ -8,7 +8,7 @@ custom_imports = dict(
 # hyper-parameters
 num_classes = 80
 num_training_classes = 80
-max_epochs = 80  # Maximum training epochs
+max_epochs = 40  # Maximum training epochs
 close_mosaic_epochs = 10
 save_epoch_intervals = 5
 text_channels = 512
@@ -17,9 +17,10 @@ neck_num_heads = [4, 8, _base_.last_stage_out_channels // 2 // 32]
 base_lr = 2e-4
 weight_decay = 0.05
 train_batch_size_per_gpu = 16
-load_from = 'pretrained_models/yolo_world_m_clip_t2i_bn_2e-3adamw_32xb16-100e_obj365v1_goldg_train-c6237d5b.pth'
+load_from = '/home/wrf/Dara/YOLO-World/weights/yolo_world_v2_m_vlpan_bn_2e-4_80e_8gpus_mask-refine_finetune_coco_ep80-69c27ac7.pth'
 # text_model_name = '../pretrained_models/clip-vit-base-patch32-projection'
-text_model_name = 'openai/clip-vit-base-patch32'
+# text_model_name = 'openai/clip-vit-base-patch32'
+text_model_name = '/home/wrf/Dara/YOLO-World/pretrained/clip-vit-base-patch32'
 persistent_workers = False
 
 # model settings
@@ -41,7 +42,7 @@ model = dict(
               guide_channels=text_channels,
               embed_channels=neck_embed_channels,
               num_heads=neck_num_heads,
-              block_cfg=dict(type='MaxSigmoidCSPLayerWithTwoConv')),
+              block_cfg=dict(type='MaxSigmoidCSPLayerWithTwoConv')), # CSPLayerWithTwoConvText , MaxSigmoidCSPLayerWithTwoConv
     bbox_head=dict(type='YOLOWorldHead',
                    head_module=dict(type='YOLOWorldHeadModule',
                                     use_bn_head=True,
@@ -95,16 +96,17 @@ train_pipeline_stage2 = [
     *_base_.train_pipeline_stage2[:-1],
     *text_transform
 ]
+
 coco_train_dataset = dict(
     _delete_=True,
     type='MultiModalDataset',
     dataset=dict(
         type='YOLOv5CocoDataset',
-        data_root='data/coco',
+        data_root='/home/wrf/Dara/coco2017label/coco/',
         ann_file='annotations/instances_train2017.json',
-        data_prefix=dict(img='train2017/'),
+        data_prefix=dict(img='images/train2017/'),
         filter_cfg=dict(filter_empty_gt=False, min_size=32)),
-    class_text_path='data/texts/coco_class_texts.json',
+        class_text_path='data/texts/coco_class_texts.json',
     pipeline=train_pipeline)
 
 train_dataloader = dict(
@@ -125,9 +127,9 @@ coco_val_dataset = dict(
     type='MultiModalDataset',
     dataset=dict(
         type='YOLOv5CocoDataset',
-        data_root='data/coco',
+        data_root='/home/wrf/Dara/coco2017label/coco/',
         ann_file='annotations/instances_val2017.json',
-        data_prefix=dict(img='val2017/'),
+        data_prefix=dict(img='images/val2017/'),
         filter_cfg=dict(filter_empty_gt=False, min_size=32)),
     class_text_path='data/texts/coco_class_texts.json',
     pipeline=test_pipeline)
@@ -158,7 +160,7 @@ custom_hooks = [
 ]
 train_cfg = dict(
     max_epochs=max_epochs,
-    val_interval=5,
+    val_interval=1,
     dynamic_intervals=[((max_epochs - close_mosaic_epochs),
                         _base_.val_interval_stage2)])
 optim_wrapper = dict(
@@ -178,5 +180,5 @@ val_evaluator = dict(
     _delete_=True,
     type='mmdet.CocoMetric',
     proposal_nums=(100, 1, 10),
-    ann_file='data/coco/annotations/instances_val2017.json',
+    ann_file='/home/wrf/Dara/coco2017label/coco/annotations/instances_val2017.json',
     metric='bbox')

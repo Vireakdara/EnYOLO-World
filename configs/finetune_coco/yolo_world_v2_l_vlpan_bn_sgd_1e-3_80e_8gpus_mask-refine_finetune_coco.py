@@ -16,7 +16,8 @@ weight_decay = 0.0005
 train_batch_size_per_gpu = 16
 load_from = 'pretrained_models/yolo_world_l_clip_t2i_bn_2e-3adamw_32xb16-100e_obj365v1_goldg_cc3mlite_train-ca93cd1f.pth'
 text_model_name = '../pretrained_models/clip-vit-base-patch32-projection'
-text_model_name = 'openai/clip-vit-base-patch32'
+# text_model_name = 'openai/clip-vit-base-patch32'
+text_model_name = 'pretrained/clip-vit-base-patch32'
 persistent_workers = False
 
 # model settings
@@ -85,9 +86,9 @@ coco_train_dataset = dict(_delete_=True,
                           type='MultiModalDataset',
                           dataset=dict(
                               type='YOLOv5CocoDataset',
-                              data_root='data/coco',
+                              data_root='/home/wrf/Dara/coco2017label/coco/',
                               ann_file='annotations/instances_train2017.json',
-                              data_prefix=dict(img='train2017/'),
+                              data_prefix=dict(img='images/train2017/'),
                               filter_cfg=dict(filter_empty_gt=False,
                                               min_size=32)),
                           class_text_path='data/texts/coco_class_texts.json',
@@ -108,9 +109,9 @@ coco_val_dataset = dict(
     _delete_=True,
     type='MultiModalDataset',
     dataset=dict(type='YOLOv5CocoDataset',
-                 data_root='data/coco',
+                 data_root='/home/wrf/Dara/coco2017label/coco/',
                  ann_file='annotations/instances_val2017.json',
-                 data_prefix=dict(img='val2017/'),
+                 data_prefix=dict(img='images/val2017/'),
                  filter_cfg=dict(filter_empty_gt=False, min_size=32)),
     class_text_path='data/texts/coco_class_texts.json',
     pipeline=test_pipeline)

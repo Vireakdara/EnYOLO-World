@@ -51,7 +51,7 @@ def parse_args():
                         type=int,
                         help='keep topk predictions.')
     parser.add_argument('--threshold',
-                        default=0.1,
+                        default=0.2,
                         type=float,
                         help='confidence score threshold for predictions.')
     parser.add_argument('--device',

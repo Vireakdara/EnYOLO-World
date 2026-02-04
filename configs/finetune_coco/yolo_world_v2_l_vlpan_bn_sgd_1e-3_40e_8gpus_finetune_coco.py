@@ -1,6 +1,11 @@
-_base_ = ('../../third_party/mmyolo/configs/yolov8/'
-          'yolov8_l_syncbn_fast_8xb16-500e_coco.py')
+# import sys
+# sys.path.append('/home/wrf/Dara/YOLO-World/yolo_world')
+_base_ = ('/home/wrf/Dara/YOLO-World/third_party/mmyolo/configs/yolov8/yolov8_l_syncbn_fast_8xb16-500e_coco.py')
 custom_imports = dict(imports=['yolo_world'], allow_failed_imports=False)
+
+
+classnames = [["person"], ["bicycle"], ["car"], ["motorcycle"], ["airplane"], ["bus"], ["train"], ["truck"], ["boat"], ["traffic light"], ["fire hydrant"], ["stop sign"], ["parking meter"], ["bench"], ["bird"], ["cat"], ["dog"], ["horse"], ["sheep"], ["cow"], ["elephant"], ["bear"], ["zebra"], ["giraffe"], ["backpack"], ["umbrella"], ["handbag"], ["tie"], ["suitcase"], ["frisbee"], ["skis"], ["snowboard"], ["sports ball"], ["kite"], ["baseball bat"], ["baseball glove"], ["skateboard"], ["surfboard"], ["tennis racket"], ["bottle"], ["wine glass"], ["cup"], ["fork"], ["knife"], ["spoon"], ["bowl"], ["banana"], ["apple"], ["sandwich"], ["orange"], ["broccoli"], ["carrot"], ["hot dog"], ["pizza"], ["donut"], ["cake"], ["chair"], ["couch"], ["potted plant"], ["bed"], ["dining table"], ["toilet"], ["tv"], ["laptop"], ["mouse"], ["remote"], ["keyboard"], ["cell phone"], ["microwave"], ["oven"], ["toaster"], ["sink"], ["refrigerator"], ["book"], ["clock"], ["vase"], ["scissors"], ["teddy bear"], ["hair drier"], ["toothbrush"]]
+
 
 # hyper-parameters
 num_classes = 80
@@ -14,28 +19,31 @@ neck_num_heads = [4, 8, _base_.last_stage_out_channels // 2 // 32]
 base_lr = 1e-3
 weight_decay = 0.0005
 train_batch_size_per_gpu = 16
-load_from = 'pretrained_models/yolo_world_l_clip_t2i_bn_2e-3adamw_32xb16-100e_obj365v1_goldg_cc3mlite_train-ca93cd1f.pth'
-text_model_name = '../pretrained_models/clip-vit-base-patch32-projection'
-text_model_name = 'openai/clip-vit-base-patch32'
+load_from = '/home/wrf/Dara/YOLO-World/weights/yolo_world_v2_l_vlpan_bn_sgd_1e-3_40e_8gpus_finetune_coco_ep80-e1288152.pth' # 
+text_model_name = '/home/wrf/Dara/YOLO-World/pretrained/clip-vit-base-patch32'
+# text_model_name = 'beit-base-patch16-224'
+# text_model_name = 'xlm-align-base'  
+# text_model_name = 'blip-image-captioning-large'
 persistent_workers = False
-
+# blip-image-captioning-large, xlm-align-base
 # model settings
 model = dict(type='YOLOWorldDetector',
-             mm_neck=True,
+             mm_neck=True, 
              num_train_classes=num_training_classes,
              num_test_classes=num_classes,
              data_preprocessor=dict(type='YOLOWDetDataPreprocessor'),
              backbone=dict(_delete_=True,
                            type='MultiModalYOLOBackbone',
                            image_model={{_base_.model.backbone}},
-                           text_model=dict(type='HuggingCLIPLanguageBackbone',
-                                           model_name=text_model_name,
-                                           frozen_modules=['all'])),
+                           text_model=dict(type='HuggingCLIPLanguageBackbone', # HuggingCLIPCocoOpLanguageBackbone HuggingALIGNLanguageBackbone HuggingCLIPLanguageBackbone HuggingEnALIGNLanguageBackbone HuggingBLIP2LanguageBackbone HuggingALIGNLanguageBackboneWithPrompts HuggingAltCLIPLanguageBackboneWithPrompts, HuggingAltCLIPLanguageBackbone, HuggingALIGNLanguageBackbone, # HuggingSBERTLanguageBackbone # EnhancedTextCLIPBackbone, HuggingBeitImageBackbone , HuggingCLIPLanguageBackbone
+                                        model_name=text_model_name,
+                                        training_use_lora = True,
+                                        frozen_modules=['all'])),
              neck=dict(type='YOLOWorldPAFPN',
-                       guide_channels=text_channels,
-                       embed_channels=neck_embed_channels,
-                       num_heads=neck_num_heads,
-                       block_cfg=dict(type='MaxSigmoidCSPLayerWithTwoConv')),
+                        guide_channels=text_channels, #512
+                        embed_channels=neck_embed_channels, # [128, 256, 512]
+                        num_heads=neck_num_heads, # [4, 8, _base_.last_stage_out_channels // 2 // 32]
+                        block_cfg=dict(type='MaxSigmoidCSPLayerWithTwoConv')),  # TextGELANFusionBlock
              bbox_head=dict(type='YOLOWorldHead',
                             head_module=dict(
                                 type='YOLOWorldHeadModule',
@@ -84,9 +92,9 @@ coco_train_dataset = dict(_delete_=True,
                           type='MultiModalDataset',
                           dataset=dict(
                               type='YOLOv5CocoDataset',
-                              data_root='data/coco',
+                              data_root='/home/wrf/Dara/coco2017label/coco/',
                               ann_file='annotations/instances_train2017.json',
-                              data_prefix=dict(img='train2017/'),
+                              data_prefix=dict(img='images/train2017/'),
                               filter_cfg=dict(filter_empty_gt=False,
                                               min_size=32)),
                           class_text_path='data/texts/coco_class_texts.json',
@@ -107,9 +115,9 @@ coco_val_dataset = dict(
     _delete_=True,
     type='MultiModalDataset',
     dataset=dict(type='YOLOv5CocoDataset',
-                 data_root='data/coco',
+                 data_root='/home/wrf/Dara/coco2017label/coco/',
                  ann_file='annotations/instances_val2017.json',
-                 data_prefix=dict(img='val2017/'),
+                 data_prefix=dict(img='images/val2017/'),
                  filter_cfg=dict(filter_empty_gt=False, min_size=32)),
     class_text_path='data/texts/coco_class_texts.json',
     pipeline=test_pipeline)
@@ -134,12 +142,12 @@ custom_hooks = [
          switch_pipeline=train_pipeline_stage2)
 ]
 train_cfg = dict(max_epochs=max_epochs,
-                 val_interval=5,
+                 val_interval=1,
                  dynamic_intervals=[((max_epochs - close_mosaic_epochs),
                                      _base_.val_interval_stage2)])
 optim_wrapper = dict(optimizer=dict(
     _delete_=True,
-    type='SGD',
+    type='SGD', #SGD
     lr=base_lr,
     momentum=0.937,
     nesterov=True,
@@ -152,9 +160,28 @@ optim_wrapper = dict(optimizer=dict(
                          }),
                      constructor='YOLOWv5OptimizerConstructor')
 
+
+# optim_wrapper = dict(optimizer=dict(
+#     _delete_=True,
+#     type='AdamW', #SGD AdamW
+#     lr=base_lr,
+#     # momentum=0.937,
+#     # nesterov=True,
+#     weight_decay=weight_decay,
+#     batch_size_per_gpu=train_batch_size_per_gpu),
+#                      paramwise_cfg=dict(
+#                          bypass_duplicate=True,
+#                          custom_keys={
+#                              'backbone.text_model': dict(lr_mult=0.01),
+#                              'logit_scale': dict(weight_decay=0.0)
+#                          }),
+#                      constructor='YOLOWv5OptimizerConstructor')
+# DefaultOptimizerConstructor
 # evaluation settings
 val_evaluator = dict(_delete_=True,
                      type='mmdet.CocoMetric',
                      proposal_nums=(100, 1, 10),
-                     ann_file='data/coco/annotations/instances_val2017.json',
+                     ann_file='/home/wrf/Dara/coco2017label/coco/annotations/instances_val2017.json',
                      metric='bbox')
+
+# test_evaluator = val_evaluator  

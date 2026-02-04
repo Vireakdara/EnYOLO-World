@@ -29,20 +29,20 @@ requires-python = ">= 3.7"
 
 dependencies = [
     "wheel",
-    "torch>=1.11.0",
-    "torchvision>=0.16.2",
-    "transformers",
+    "torch==1.11.0",
+    "torchvision==0.12.0",
+    "transformers==4.44.2",
     "tokenizers",
     "numpy",
     "opencv-python",
     "supervision==0.19.0",
     "openmim",
-    "mmcv-lite>=2.0.0rc4",
+    "mmcv-lite==2.2.0",
     "mmdet==3.0.0",
     "mmengine>=0.7.1",
-    "openmim",
-    "mmcv",
-    'mmyolo @ git+https://github.com/onuralpszr/mmyolo.git',
+    "openmim==0.3.9",
+    "mmcv==2.0.1",
+    #'mmyolo @ git+https://github.com/onuralpszr/mmyolo.git',
 
 ]
 
@@ -55,3 +55,6 @@ zip-safe = true
 [tool.setuptools.packages.find]
 include = ["yolo_world*"]
 exclude = ["docs*", "tests*","third_party*","assets*"]
+
+
+# for i in {5..40..5}; do mv epoch${i}.pth /home/wrf/Dara/YOLO-World/experiments/log33; done

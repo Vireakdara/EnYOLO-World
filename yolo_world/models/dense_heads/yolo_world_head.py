@@ -1,4 +1,5 @@
 # Copyright (c) Tencent Inc. All rights reserved.
+# Modified for EnYOLO-World Chapter 3: RepRTA Integration
 import math
 import copy
 from typing import List, Optional, Tuple, Union, Sequence
@@ -22,6 +23,56 @@ from mmyolo.registry import MODELS
 from mmyolo.models.dense_heads import YOLOv8HeadModule, YOLOv8Head
 from mmyolo.models.utils import gt_instances_preprocess
 from mmcv.cnn.bricks import build_norm_layer
+
+
+# =============================================================================
+# NEW: RepRTA Module (Chapter 3 Contribution)
+# =============================================================================
+class RepRTA(nn.Module):
+    """
+    Re-parameterizable Region-Text Alignment Module.
+    
+    Refines frozen CLIP text embeddings for better alignment with 
+    detection objectives. Zero inference overhead after reparameterization.
+    
+    Reference: YOLOE (ICCV 2025) - RepRTA concept
+    
+    Args:
+        embed_dim: Dimension of text embeddings (512 for CLIP ViT-B/32)
+        hidden_ratio: Expansion ratio for hidden layer
+    """
+    print("THIS IS THE RPT-HEAD IN THE YOLO-WORLD-HEAD.PY")
+    def __init__(self, embed_dim: int = 512, hidden_ratio: int = 2):
+        super().__init__()
+        self.embed_dim = embed_dim
+        hidden_dim = embed_dim * hidden_ratio
+        
+        self.ffn = nn.Sequential(
+            nn.Linear(embed_dim, hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, embed_dim),
+        )
+        self._init_weights()
+    
+    def _init_weights(self):
+        """Initialize to near-identity for stable training start."""
+        nn.init.zeros_(self.ffn[-1].weight)
+        nn.init.zeros_(self.ffn[-1].bias)
+        nn.init.kaiming_normal_(self.ffn[0].weight, mode='fan_out', nonlinearity='relu')
+        nn.init.zeros_(self.ffn[0].bias)
+    
+    def forward(self, text_embeds: Tensor) -> Tensor:
+        """
+        Refine text embeddings.
+        
+        Args:
+            text_embeds: [B, num_classes, embed_dim] or [num_classes, embed_dim]
+        
+        Returns:
+            Refined, L2-normalized text embeddings
+        """
+        refined = text_embeds + self.ffn(text_embeds)
+        return F.normalize(refined, dim=-1, p=2)
 
 
 @MODELS.register_module()
@@ -141,6 +192,7 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
     Args:
         embed_dims (int): embed dim for text feautures and image features
         use_bn_head (bool): use batch normalization head
+        use_reprta (bool): use RepRTA for text embedding refinement (Chapter 3)
     """
 
     def __init__(self,
@@ -149,11 +201,13 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
                  use_bn_head: bool = False,
                  use_einsum: bool = True,
                  freeze_all: bool = False,
+                 use_reprta: bool = False,  # NEW: RepRTA flag
                  **kwargs) -> None:
         self.embed_dims = embed_dims
         self.use_bn_head = use_bn_head
         self.use_einsum = use_einsum
         self.freeze_all = freeze_all
+        self.use_reprta = use_reprta  # NEW
         super().__init__(*args, **kwargs)
 
     def init_weights(self, prior_prob=0.01):
@@ -231,6 +285,14 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
         proj = torch.arange(self.reg_max, dtype=torch.float)
         self.register_buffer('proj', proj, persistent=False)
 
+        # =============================================================
+        # NEW: Initialize RepRTA module (Chapter 3)
+        # =============================================================
+        if self.use_reprta:
+            self.reprta = RepRTA(embed_dim=self.embed_dims)
+            self._reprta_fused = False
+        # =============================================================
+
         if self.freeze_all:
             self._freeze_all()
 
@@ -251,6 +313,14 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
                 txt_feats: Tensor) -> Tuple[List]:
         """Forward features from the upstream network."""
         assert len(img_feats) == self.num_levels
+        
+        # =============================================================
+        # NEW: Apply RepRTA refinement to text features (Chapter 3)
+        # =============================================================
+        if self.use_reprta and hasattr(self, 'reprta') and not getattr(self, '_reprta_fused', False):
+            txt_feats = self.reprta(txt_feats)
+        # =============================================================
+        
         txt_feats = [txt_feats for _ in range(self.num_levels)]
         return multi_apply(self.forward_single, img_feats, txt_feats,
                            self.cls_preds, self.reg_preds, self.cls_contrasts)
@@ -267,9 +337,6 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
             bbox_dist_preds = bbox_dist_preds.reshape(
                 [-1, 4, self.reg_max, h * w]).permute(0, 3, 1, 2)
 
-            # TODO: The get_flops script cannot handle the situation of
-            #  matmul, and needs to be fixed later
-            # bbox_preds = bbox_dist_preds.softmax(3).matmul(self.proj)
             bbox_preds = bbox_dist_preds.softmax(3).matmul(
                 self.proj.view([-1, 1])).squeeze(-1)
             bbox_preds = bbox_preds.transpose(1, 2).reshape(b, -1, h, w)
@@ -279,6 +346,45 @@ class YOLOWorldHeadModule(YOLOv8HeadModule):
             return cls_logit, bbox_preds, bbox_dist_preds
         else:
             return cls_logit, bbox_preds
+
+    # =================================================================
+    # NEW: RepRTA Reparameterization Methods (Chapter 3)
+    # =================================================================
+    @torch.no_grad()
+    def fuse_reprta(self, txt_feats: Tensor) -> Tensor:
+        """
+        Fold RepRTA into text embeddings for zero-overhead inference.
+        
+        Call this ONCE before inference or ONNX export.
+        
+        Args:
+            txt_feats: Original text embeddings from CLIP [B, num_classes, embed_dim]
+                       or [num_classes, embed_dim]
+        
+        Returns:
+            Refined text embeddings (use these directly for inference)
+        
+        Example:
+            # Before inference
+            refined_txt = model.head_module.fuse_reprta(txt_feats)
+            # Use refined_txt for all subsequent inference
+        """
+        if not self.use_reprta or not hasattr(self, 'reprta'):
+            return txt_feats
+        
+        self.reprta.eval()
+        refined = self.reprta(txt_feats)
+        self._reprta_fused = True
+        
+        return refined
+    
+    def get_reprta_params(self) -> int:
+        """Get number of RepRTA parameters for thesis table."""
+        if not self.use_reprta or not hasattr(self, 'reprta'):
+            return 0
+        return sum(p.numel() for p in self.reprta.parameters())
+    # =================================================================
+
 
 @MODELS.register_module()
 class RepYOLOWorldHeadModule(YOLOWorldHeadModule):
@@ -320,9 +426,6 @@ class RepYOLOWorldHeadModule(YOLOWorldHeadModule):
             bbox_dist_preds = bbox_dist_preds.reshape(
                 [-1, 4, self.reg_max, h * w]).permute(0, 3, 1, 2)
 
-            # TODO: The get_flops script cannot handle the situation of
-            #  matmul, and needs to be fixed later
-            # bbox_preds = bbox_dist_preds.softmax(3).matmul(self.proj)
             bbox_preds = bbox_dist_preds.softmax(3).matmul(
                 self.proj.view([-1, 1])).squeeze(-1)
             bbox_preds = bbox_preds.transpose(1, 2).reshape(b, -1, h, w)
@@ -419,6 +522,19 @@ class YOLOWorldHead(YOLOv8Head):
         """Test function with test time augmentation."""
         raise NotImplementedError('aug_test is not implemented yet.')
 
+    # =================================================================
+    # NEW: Convenience methods for RepRTA (Chapter 3)
+    # =================================================================
+    @torch.no_grad()
+    def fuse_reprta(self, txt_feats: Tensor) -> Tensor:
+        """Convenience wrapper to fuse RepRTA in head_module."""
+        return self.head_module.fuse_reprta(txt_feats)
+    
+    def get_reprta_params(self) -> int:
+        """Get RepRTA parameter count."""
+        return self.head_module.get_reprta_params()
+    # =================================================================
+
     def loss_by_feat(
             self,
             cls_scores: Sequence[Tensor],
@@ -499,7 +615,7 @@ class YOLOWorldHead(YOLOv8Head):
         flatten_pred_bboxes = self.bbox_coder.decode(
             self.flatten_priors_train[..., :2], flatten_pred_bboxes,
             self.stride_tensor[..., 0])
-
+        
         assigned_result = self.assigner(
             (flatten_pred_bboxes.detach()).type(gt_bboxes.dtype),
             flatten_cls_preds.detach().sigmoid(), self.flatten_priors_train,
@@ -508,6 +624,12 @@ class YOLOWorldHead(YOLOv8Head):
         assigned_bboxes = assigned_result['assigned_bboxes']
         assigned_scores = assigned_result['assigned_scores']
         fg_mask_pre_prior = assigned_result['fg_mask_pre_prior']
+
+        # Shape adjustment: Ensure assigned_scores matches flatten_cls_preds
+        if assigned_scores.shape[1] != flatten_cls_preds.shape[1]:
+            min_priors = min(assigned_scores.shape[1], flatten_cls_preds.shape[1])
+            assigned_scores = assigned_scores[:, :min_priors, :]
+            flatten_cls_preds = flatten_cls_preds[:, :min_priors, :]
 
         assigned_scores_sum = assigned_scores.sum().clamp(min=1)
 
@@ -520,39 +642,60 @@ class YOLOWorldHead(YOLOv8Head):
 
         # select positive samples mask
         num_pos = fg_mask_pre_prior.sum()
+
         if num_pos > 0:
-            # when num_pos > 0, assigned_scores_sum will >0, so the loss_bbox
-            # will not report an error
-            # iou loss
-            prior_bbox_mask = fg_mask_pre_prior.unsqueeze(-1).repeat([1, 1, 4])
+            # Align fg_mask_pre_prior to the full prior size
+            fg_mask_pre_prior_expanded = fg_mask_pre_prior[:, :self.flatten_priors_train.shape[0]]
+
+            # Expand assigned_scores to match the full prior size
+            assigned_scores_expanded = torch.zeros(
+                (assigned_scores.size(0), self.flatten_priors_train.shape[0], assigned_scores.size(2)),
+                dtype=assigned_scores.dtype,
+                device=assigned_scores.device
+            )
+
+            # Assign the scores to the correct positions
+            assigned_scores_expanded[:, :assigned_scores.shape[1], :] = assigned_scores
+
+            # Masked select for bbox_weight
+            bbox_weight = torch.masked_select(
+                assigned_scores_expanded.sum(dim=-1), fg_mask_pre_prior_expanded
+            ).unsqueeze(-1)
+
+            # Mask prior_bbox
+            prior_bbox_mask = fg_mask_pre_prior_expanded.unsqueeze(-1).repeat([1, 1, 4])
+
             pred_bboxes_pos = torch.masked_select(
                 flatten_pred_bboxes, prior_bbox_mask).reshape([-1, 4])
             assigned_bboxes_pos = torch.masked_select(
                 assigned_bboxes, prior_bbox_mask).reshape([-1, 4])
-            bbox_weight = torch.masked_select(assigned_scores.sum(-1),
-                                              fg_mask_pre_prior).unsqueeze(-1)
+
+            # Compute bbox loss
             loss_bbox = self.loss_bbox(
-                pred_bboxes_pos, assigned_bboxes_pos,
-                weight=bbox_weight) / assigned_scores_sum
+                pred_bboxes_pos, assigned_bboxes_pos, weight=bbox_weight
+            ) / assigned_scores.sum()
 
             # dfl loss
-            pred_dist_pos = flatten_dist_preds[fg_mask_pre_prior]
+            pred_dist_pos = flatten_dist_preds[fg_mask_pre_prior_expanded]
             assigned_ltrb = self.bbox_coder.encode(
                 self.flatten_priors_train[..., :2] / self.stride_tensor,
                 assigned_bboxes,
                 max_dis=self.head_module.reg_max - 1,
-                eps=0.01)
+                eps=0.01
+            )
             assigned_ltrb_pos = torch.masked_select(
                 assigned_ltrb, prior_bbox_mask).reshape([-1, 4])
-            loss_dfl = self.loss_dfl(pred_dist_pos.reshape(
-                -1, self.head_module.reg_max),
-                                     assigned_ltrb_pos.reshape(-1),
-                                     weight=bbox_weight.expand(-1,
-                                                               4).reshape(-1),
-                                     avg_factor=assigned_scores_sum)
+
+            loss_dfl = self.loss_dfl(
+                pred_dist_pos.reshape(-1, self.head_module.reg_max),
+                assigned_ltrb_pos.reshape(-1),
+                weight=bbox_weight.expand(-1, 4).reshape(-1),
+                avg_factor=assigned_scores.sum()
+            )
         else:
             loss_bbox = flatten_pred_bboxes.sum() * 0
             loss_dfl = flatten_pred_bboxes.sum() * 0
+
         if self.world_size == -1:
             _, world_size = get_dist_info()
         else:
@@ -659,8 +802,7 @@ class YOLOWorldHead(YOLOv8Head):
             flatten_objectness = torch.cat(flatten_objectness, dim=1).sigmoid()
         else:
             flatten_objectness = [None for _ in range(num_imgs)]
-        # 8400
-        # print(flatten_cls_scores.shape)
+
         results_list = []
         for (bboxes, scores, objectness,
              img_meta) in zip(flatten_decoded_bboxes, flatten_cls_scores,
